@@ -10,6 +10,7 @@ interface AdvantageGraphProps {
   moves: AnalyzedMove[];
   totalExpectedPlies: number;
   currentPly: number;
+  reviewColor: 'w' | 'b';
   onSelectPly: (ply: number) => void;
 }
 
@@ -25,6 +26,7 @@ export const AdvantageGraph: React.FC<AdvantageGraphProps> = ({
   moves,
   totalExpectedPlies,
   currentPly,
+  reviewColor,
   onSelectPly,
 }) => {
   const svgRef = useRef<SVGSVGElement>(null);
@@ -149,7 +151,9 @@ export const AdvantageGraph: React.FC<AdvantageGraphProps> = ({
       {/* Notable move dots positioned accurately in HTML so circles never stretch horizontally */}
       <div className="pointer-events-none absolute inset-0">
         {points.map((p) => {
-          if (!p.move || !NOTABLE_DOTS.has(p.move.classification)) return null;
+          if (!p.move || p.move.color !== reviewColor || !NOTABLE_DOTS.has(p.move.classification)) {
+            return null;
+          }
           const color = CLASSIFICATION_META[p.move.classification].color;
           const leftPct = (p.x / width) * 100;
           const topPct = (p.y / height) * 100;

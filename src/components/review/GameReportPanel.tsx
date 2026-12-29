@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Award, HelpCircle, RotateCcw, Sparkles } from 'lucide-react';
 import {
   CLASSIFICATION_META,
@@ -8,10 +8,13 @@ import {
   type MoveClassification,
   type PieceColor,
 } from '../../types/analysis';
+import { findKeyMoments } from '../../analysis/metrics';
 import { ClassificationIcon } from '../board/ClassificationIcon';
 
 interface GameReportPanelProps {
   analysis: GameAnalysisResult;
+  reviewColor: PieceColor;
+  onChangeReviewColor: (color: PieceColor) => void;
   onJumpToPly: (ply: number) => void;
   onStartRetryDrill: (color: PieceColor) => void;
 }
@@ -24,27 +27,24 @@ const PHASE_LABELS: Record<GamePhase, string> = {
 
 export const GameReportPanel: React.FC<GameReportPanelProps> = ({
   analysis,
+  reviewColor,
+  onChangeReviewColor,
   onJumpToPly,
   onStartRetryDrill,
 }) => {
   const [showRatingInfo, setShowRatingInfo] = useState(false);
   const [cycleCursor, setCycleCursor] = useState<Record<string, number>>({});
 
-  const { white, black, keyMoments } = analysis;
+  const { white, black } = analysis;
 
-  const whiteErrors = white.counts.blunder + white.counts.miss + white.counts.mistake;
-  const blackErrors = black.counts.blunder + black.counts.miss + black.counts.mistake;
+  const mySummary = reviewColor === 'w' ? white : black;
+  const myErrors =
+    mySummary.counts.blunder + mySummary.counts.miss + mySummary.counts.mistake;
 
-  const defaultRetryColor: PieceColor =
-    analysis.sourceUsername &&
-    black.name.toLowerCase() === analysis.sourceUsername.toLowerCase()
-      ? 'b'
-      : analysis.sourceUsername &&
-        white.name.toLowerCase() === analysis.sourceUsername.toLowerCase()
-      ? 'w'
-      : whiteErrors >= blackErrors
-      ? 'w'
-      : 'b';
+  const myKeyMoments = useMemo(
+    () => findKeyMoments(analysis.moves.filter((m) => m.color === reviewColor)),
+    [analysis.moves, reviewColor]
+  );
 
   const jumpToClassification = (color: PieceColor, cls: MoveClassification) => {
     const matching = analysis.moves.filter(
@@ -72,6 +72,30 @@ export const GameReportPanel: React.FC<GameReportPanelProps> = ({
           <span className="text-[11px] font-mono text-stone-400">
             Depth {analysis.depth} · {analysis.result}
           </span>
+        </div>
+
+        {/* Reviewing Perspective Toggle */}
+        <div className="flex items-center justify-between gap-2 mb-3 bg-black/25 rounded-lg p-1 border border-white/6">
+          <span className="text-[11px] font-semibold text-stone-400 pl-2">Reviewing as:</span>
+          <div className="flex gap-1">
+            {(['w', 'b'] as PieceColor[]).map((c) => {
+              const active = reviewColor === c;
+              return (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => onChangeReviewColor(c)}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition cursor-pointer ${
+                    active
+                      ? 'bg-[#81b64c] text-[#141311]'
+                      : 'text-stone-400 hover:text-stone-200'
+                  }`}
+                >
+                  {c === 'w' ? 'White' : 'Black'}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {/* Player Name Headers */}
@@ -145,15 +169,15 @@ export const GameReportPanel: React.FC<GameReportPanelProps> = ({
           </p>
         )}
 
-        {/* Retry Mistakes CTA */}
-        {(whiteErrors > 0 || blackErrors > 0) && (
+        {/* Retry Mistakes CTA (only your own mistakes) */}
+        {myErrors > 0 && (
           <button
             type="button"
-            onClick={() => onStartRetryDrill(defaultRetryColor)}
+            onClick={() => onStartRetryDrill(reviewColor)}
             className="mt-3 w-full inline-flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg bg-[#81b64c] hover:bg-[#96bc4b] text-xs font-extrabold text-[#141311] shadow-md transition cursor-pointer"
           >
             <RotateCcw className="w-4 h-4" />
-            Retry Mistakes ({whiteErrors + blackErrors} in game)
+            Retry Your Mistakes ({myErrors})
           </button>
         )}
       </div>
@@ -268,17 +292,17 @@ export const GameReportPanel: React.FC<GameReportPanelProps> = ({
         </div>
       </div>
 
-      {/* Key Moments */}
-      {keyMoments.length > 0 && (
+      {/* Key Moments (your moves only) */}
+      {myKeyMoments.length > 0 && (
         <div className="bg-[#2a2825] rounded-xl border border-white/8 p-3">
           <div className="flex items-center gap-1.5 mb-2">
             <Sparkles className="w-3.5 h-3.5 text-[#f7c631]" />
             <h4 className="text-[11px] font-bold uppercase tracking-wider text-stone-400">
-              Key Moments
+              Your Key Moments
             </h4>
           </div>
           <div className="space-y-1.5">
-            {keyMoments.map((km) => (
+            {myKeyMoments.map((km) => (
               <button
                 key={km.ply}
                 type="button"

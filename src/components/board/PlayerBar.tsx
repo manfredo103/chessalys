@@ -33,10 +33,10 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
           className={`w-6 h-6 rounded-[5px] flex items-center justify-center shrink-0 ring-1 ${
             color === 'w'
               ? 'bg-[#f0ece4] ring-black/25'
-              : 'bg-[#2c2a27] ring-white/15'
+              : 'bg-[#46423d] ring-white/20'
           } ${isActiveTurn ? 'ring-2 ring-[#81b64c]' : ''}`}
         >
-          <PieceSvg color={color} type="k" className="w-5 h-5" />
+          <PieceSvg color={color} type="k" lightOutlineOnBlack className="w-5 h-5" />
         </div>
 
         <div className="flex items-baseline gap-1.5 min-w-0">
@@ -46,16 +46,16 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
 
         {/* Captured enemy pieces + net material lead */}
         {(capturedPieces.length > 0 || materialAdvantage > 0) && (
-          <div className="hidden sm:flex items-center ml-1">
-            <div className="flex items-center -space-x-1.5">
+          <div className="flex items-center ml-1 px-1.5 py-0.5 rounded-md bg-[#44403b] border border-white/12 shadow-inner">
+            <div className="flex items-center -space-x-1">
               {capturedPieces.map((p, idx) => (
-                <div key={`${p}-${idx}`} className="w-4 h-4 opacity-85">
-                  <PieceSvg color={capturedColor} type={p} />
+                <div key={`${p}-${idx}`} className="w-[18px] h-[18px]">
+                  <PieceSvg color={capturedColor} type={p} lightOutlineOnBlack />
                 </div>
               ))}
             </div>
             {materialAdvantage > 0 && (
-              <span className="ml-1.5 text-[11px] font-bold text-stone-400">
+              <span className="ml-1.5 text-[11px] font-bold text-stone-200">
                 +{materialAdvantage}
               </span>
             )}

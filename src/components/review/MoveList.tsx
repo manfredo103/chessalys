@@ -8,14 +8,18 @@ interface MoveListProps {
   parsedMoves: ParsedMove[];
   analyzedByPly: Map<number, AnalyzedMove>;
   currentPly: number;
+  reviewColor: 'w' | 'b';
   opening: OpeningInfo | null;
   onSelectPly: (ply: number) => void;
 }
+
+const NEGATIVE_CLASSES = new Set(['inaccuracy', 'mistake', 'miss', 'blunder']);
 
 export const MoveList: React.FC<MoveListProps> = ({
   parsedMoves,
   analyzedByPly,
   currentPly,
+  reviewColor,
   opening,
   onSelectPly,
 }) => {
@@ -52,7 +56,7 @@ export const MoveList: React.FC<MoveListProps> = ({
         }`}
       >
         <span className="inline-flex items-center gap-1.5 min-w-0">
-          {analyzed ? (
+          {analyzed && (pm.color === reviewColor || !NEGATIVE_CLASSES.has(analyzed.classification)) ? (
             <ClassificationIcon classification={analyzed.classification} size="xs" />
           ) : (
             <span className="w-4 h-4 rounded-full bg-white/6 shrink-0" />

@@ -26,6 +26,8 @@ export interface PvPreviewState {
 
 interface CoachCardProps {
   move: AnalyzedMove | null;
+  reviewColor: 'w' | 'b';
+  hasNextMove?: boolean;
   isAnalyzing: boolean;
   progressText?: string;
   openingText?: string | null;
@@ -36,12 +38,15 @@ interface CoachCardProps {
   onStepPvPreview: (nextStep: number) => void;
   onExitPvPreview: () => void;
   onRetrySingleMove: (ply: number) => void;
+  onNextMove?: () => void;
 }
 
 const RETRYABLE = new Set(['inaccuracy', 'mistake', 'miss', 'blunder']);
 
 export const CoachCard: React.FC<CoachCardProps> = ({
   move,
+  reviewColor,
+  hasNextMove,
   isAnalyzing,
   progressText,
   openingText,
@@ -52,6 +57,7 @@ export const CoachCard: React.FC<CoachCardProps> = ({
   onStepPvPreview,
   onExitPvPreview,
   onRetrySingleMove,
+  onNextMove,
 }) => {
   if (!move) {
     return (
@@ -77,8 +83,54 @@ export const CoachCard: React.FC<CoachCardProps> = ({
     );
   }
 
+  const isOpponentMove = move.color !== reviewColor;
   const meta = CLASSIFICATION_META[move.classification];
   const isNegative = RETRYABLE.has(move.classification);
+
+  // On opponent's moves, do not address opponent blunders/mistakes/inaccuracies
+  if (isOpponentMove) {
+    const oppSide = move.color === 'w' ? 'White' : 'Black';
+    const evalAfterStr = scoreToDisplayEval(move.evalAfter, {
+      isCheckmate: move.isCheckmate,
+      mover: move.color,
+    });
+
+    return (
+      <div className="bg-[#2a2825] rounded-xl border border-white/8 p-3.5 shadow-sm">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <h3 className="text-[14px] font-bold text-stone-200 leading-tight">
+              Opponent played <span className="font-mono text-white">{move.san}</span>
+            </h3>
+            <p className="text-xs text-stone-400 mt-1 leading-relaxed">
+              {move.isCheckmate
+                ? `${oppSide} delivered checkmate.`
+                : move.isBook && move.opening
+                ? `${move.opening.eco} ${move.opening.name} — standard opening reply.`
+                : `Your turn next as ${reviewColor === 'w' ? 'White' : 'Black'}.`}
+            </p>
+          </div>
+          <span className="text-[11px] font-mono font-semibold px-2 py-0.5 rounded bg-black/30 text-stone-300 border border-white/8 shrink-0">
+            {evalAfterStr}
+          </span>
+        </div>
+
+        {hasNextMove && onNextMove && (
+          <div className="mt-2.5 pt-2.5 border-t border-white/8">
+            <button
+              type="button"
+              onClick={onNextMove}
+              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/8 hover:bg-white/15 text-xs font-semibold text-stone-100 transition cursor-pointer"
+            >
+              See Your Reply
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   const canShowBest =
     isNegative && (move.topLinesBefore[0]?.uciMoves.length ?? 0) > 0;
   const canShowFollowup =

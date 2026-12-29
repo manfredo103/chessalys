@@ -63,8 +63,14 @@ export function useGameReview() {
   });
 
   const [currentPly, setCurrentPly] = useState(0);
+  const [reviewColor, setReviewColorState] = useState<PieceColor>('w');
   const [orientation, setOrientation] = useState<'white' | 'black'>('white');
   const [activeTab, setActiveTab] = useState<RightPanelTab>('review');
+
+  const setReviewColor = useCallback((color: PieceColor) => {
+    setReviewColorState(color);
+    setOrientation(color === 'w' ? 'white' : 'black');
+  }, []);
   const [isAutoplaying, setIsAutoplaying] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(true);
 
@@ -195,8 +201,10 @@ export function useGameReview() {
           meta.sourceUsername &&
           parsed.blackName.toLowerCase() === meta.sourceUsername.toLowerCase()
         ) {
+          setReviewColorState('b');
           setOrientation('black');
         } else {
+          setReviewColorState('w');
           setOrientation('white');
         }
         return;
@@ -215,8 +223,10 @@ export function useGameReview() {
         meta.sourceUsername &&
         parsed.blackName.toLowerCase() === meta.sourceUsername.toLowerCase()
       ) {
+        setReviewColorState('b');
         setOrientation('black');
       } else {
+        setReviewColorState('w');
         setOrientation('white');
       }
 
@@ -847,11 +857,16 @@ export function useGameReview() {
 
     const pm = parsedGame.moves[currentPly - 1];
     const am = analyzedByPly.get(currentPly);
+    const isMyMove = am ? am.color === reviewColor : pm.color === reviewColor;
+    const isNegativeClass = am
+      ? INACCURACY_SET.has(am.classification)
+      : false;
     const arrows: BoardArrow[] = [];
 
     if (
       settings.showBestArrow &&
       am &&
+      isMyMove &&
       am.bestMoveUci.length >= 4 &&
       am.bestMoveUci !== am.uci &&
       !am.isBook
@@ -864,14 +879,16 @@ export function useGameReview() {
       });
     }
 
+    const showBadgeOnSquare =
+      settings.showBadges && am && (isMyMove || !isNegativeClass);
+
     return {
       fen: pm.fenAfter,
       lastMove: { from: pm.from, to: pm.to },
       arrows,
-      badge:
-        settings.showBadges && am
-          ? ({ square: pm.to, classification: am.classification } as SquareBadge)
-          : null,
+      badge: showBadgeOnSquare
+        ? ({ square: pm.to, classification: am.classification } as SquareBadge)
+        : null,
       evalScore: am?.evalAfter ?? defaultEval,
       isCheckmate: pm.isCheckmate,
       mover: pm.color,
@@ -890,6 +907,7 @@ export function useGameReview() {
     retryBoardFen,
     retryDrill,
     retryLastMove,
+    reviewColor,
     settings.showBadges,
     settings.showBestArrow,
   ]);
@@ -922,6 +940,8 @@ export function useGameReview() {
     totalPlies,
     currentOpening,
     currentAnalyzedMove,
+    reviewColor,
+    setReviewColor,
     orientation,
     setOrientation,
     activeTab,

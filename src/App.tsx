@@ -55,6 +55,8 @@ export function App() {
     totalPlies,
     currentOpening,
     currentAnalyzedMove,
+    reviewColor,
+    setReviewColor,
     orientation,
     setOrientation,
     activeTab,
@@ -73,13 +75,11 @@ export function App() {
   const progressPct =
     progress.total > 0 ? Math.round((progress.completed / progress.total) * 100) : 0;
 
-  const totalMistakesInGame = analysis
-    ? analysis.white.counts.blunder +
-      analysis.white.counts.miss +
-      analysis.white.counts.mistake +
-      analysis.black.counts.blunder +
-      analysis.black.counts.miss +
-      analysis.black.counts.mistake
+  const myMistakesInGame = analysis
+    ? (() => {
+        const s = reviewColor === 'w' ? analysis.white : analysis.black;
+        return s.counts.blunder + s.counts.miss + s.counts.mistake;
+      })()
     : 0;
 
   const topPlayerColor = orientation === 'white' ? 'b' : 'w';
@@ -109,15 +109,7 @@ export function App() {
   const handleTabSwitch = (nextTab: RightPanelTab) => {
     if (nextTab === 'retry') {
       if (!retryDrill && analysis) {
-        const wErr =
-          analysis.white.counts.blunder +
-          analysis.white.counts.miss +
-          analysis.white.counts.mistake;
-        const bErr =
-          analysis.black.counts.blunder +
-          analysis.black.counts.miss +
-          analysis.black.counts.mistake;
-        review.startRetryDrill(wErr >= bErr ? 'w' : 'b');
+        review.startRetryDrill(reviewColor);
       } else {
         setActiveTab('retry');
       }
@@ -597,19 +589,47 @@ export function App() {
             >
               <RotateCcw className="w-3.5 h-3.5 text-[#f7c631]" />
               Retry
-              {totalMistakesInGame > 0 && (
+              {myMistakesInGame > 0 && (
                 <span className="text-[10px] px-1.5 rounded-full bg-[#ca3431]/30 text-[#ff9b96]">
-                  {totalMistakesInGame}
+                  {myMistakesInGame}
                 </span>
               )}
             </button>
           </div>
+
+          {/* Perspective Switcher Strip (Reviewing as White / Black) */}
+          {parsedGame && activeTab === 'review' && (
+            <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#1b1917] border border-white/6 shrink-0">
+              <span className="text-[11px] font-semibold text-stone-400">Reviewing as:</span>
+              <div className="flex items-center gap-1">
+                {(['w', 'b'] as const).map((c) => {
+                  const active = reviewColor === c;
+                  return (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => setReviewColor(c)}
+                      className={`px-2.5 py-0.5 rounded text-[11px] font-bold transition cursor-pointer ${
+                        active
+                          ? 'bg-[#81b64c] text-[#141311]'
+                          : 'text-stone-400 hover:text-stone-200'
+                      }`}
+                    >
+                      {c === 'w' ? `White` : `Black`}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* Tab 1: Step-by-Step Review (Coach + Advantage Graph + Move List) */}
           {activeTab === 'review' && (
             <div className="flex-1 flex flex-col gap-3 min-h-0">
               <CoachCard
                 move={currentAnalyzedMove}
+                reviewColor={reviewColor}
+                hasNextMove={currentPly < totalPlies}
                 isAnalyzing={status === 'analyzing'}
                 progressText={`Evaluating move ${progress.completed} of ${progress.total} with Stockfish 19...`}
                 openingText={
@@ -625,12 +645,17 @@ export function App() {
                   const m = analyzedByPly.get(ply);
                   if (m) review.startRetryDrill(m.color, false, ply);
                 }}
+                onNextMove={() => {
+                  setIsAutoplaying(false);
+                  review.goToPly(currentPly + 1, true);
+                }}
               />
 
               <AdvantageGraph
                 moves={activeMoves}
                 totalExpectedPlies={totalPlies}
                 currentPly={currentPly}
+                reviewColor={reviewColor}
                 onSelectPly={(ply) => {
                   setIsAutoplaying(false);
                   review.goToPly(ply, false);
@@ -641,6 +666,7 @@ export function App() {
                 parsedMoves={parsedGame?.moves ?? []}
                 analyzedByPly={analyzedByPly}
                 currentPly={currentPly}
+                reviewColor={reviewColor}
                 opening={currentOpening}
                 onSelectPly={(ply) => {
                   setIsAutoplaying(false);
@@ -655,6 +681,8 @@ export function App() {
             analysis ? (
               <GameReportPanel
                 analysis={analysis}
+                reviewColor={reviewColor}
+                onChangeReviewColor={setReviewColor}
                 onJumpToPly={(ply) => {
                   review.goToPly(ply, false);
                   setActiveTab('review');
