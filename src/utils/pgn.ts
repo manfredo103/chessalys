@@ -140,11 +140,10 @@ function sanitizePgnForChessJs(rawPgn: string): string {
     }
   }
 
-  let body = moveLines.join(' ');
+  // Strip `;` rest-of-line comments BEFORE joining lines so comments never eat later moves
+  let body = moveLines.map((l) => l.replace(/;.*$/, '')).join(' ');
   // Remove brace comments
   body = body.replace(/\{[^}]*\}/g, ' ');
-  // Remove semicolon comments
-  body = body.replace(/;[^\n]*/g, ' ');
   // Remove recursive variation parentheses iteratively
   let prev = '';
   while (prev !== body) {
@@ -169,11 +168,12 @@ export function parseSingleGame(rawPgn: string): ParsedGame {
 
   const verboseMoves = loader.history({ verbose: true });
   const initialFen =
-    headers.SetUp === '1' && headers.FEN
-      ? headers.FEN
-      : headers.FEN || 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    headers.FEN || 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
   const replay = new Chess(initialFen);
+  const startMoveNumRaw = Number.parseInt(initialFen.split(' ')[5] ?? '1', 10);
+  let currentMoveNumber =
+    Number.isFinite(startMoveNumRaw) && startMoveNumRaw > 0 ? startMoveNumRaw : 1;
   const moves: ParsedMove[] = [];
   const capturedByWhite: PieceType[] = [];
   const capturedByBlack: PieceType[] = [];
@@ -182,6 +182,7 @@ export function parseSingleGame(rawPgn: string): ParsedGame {
     const v = verboseMoves[i];
     const fenBefore = replay.fen();
     const legalMoveCountBefore = replay.moves().length;
+    const moveNumber = currentMoveNumber;
 
     const played = replay.move({
       from: v.from,
@@ -191,6 +192,10 @@ export function parseSingleGame(rawPgn: string): ParsedGame {
 
     if (!played) {
       throw new Error(`Illegal move at ply ${i + 1}: ${v.san}`);
+    }
+
+    if (played.color === 'b') {
+      currentMoveNumber++;
     }
 
     if (played.captured) {
@@ -210,7 +215,7 @@ export function parseSingleGame(rawPgn: string): ParsedGame {
 
     moves.push({
       ply,
-      moveNumber: Math.floor(i / 2) + 1,
+      moveNumber,
       color: played.color,
       san: played.san,
       uci,
@@ -226,8 +231,6 @@ export function parseSingleGame(rawPgn: string): ParsedGame {
       coreKeyAfter: fenToCoreKey(fenAfter),
       isCheck: replay.isCheck(),
       isCheckmate: replay.isCheckmate(),
-      isStalemate: replay.isStalemate(),
-      isDraw: replay.isDraw(),
       legalMoveCountBefore,
       capturedByWhite: [...capturedByWhite],
       capturedByBlack: [...capturedByBlack],

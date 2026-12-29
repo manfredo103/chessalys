@@ -265,7 +265,7 @@ export const CoachCard: React.FC<CoachCardProps> = ({
                 Show Follow-up
               </button>
             )}
-            {isNegative && (
+            {isNegative && !isAnalyzing && (
               <button
                 type="button"
                 onClick={() => onRetrySingleMove(move.ply)}

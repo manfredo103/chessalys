@@ -5,6 +5,7 @@ import {
   type MoveClassification,
 } from '../../types/analysis';
 import { scoreToDisplayEval, scoreToWhiteWinProb } from '../../analysis/winProbability';
+import { INACCURACY_SET } from '../../hooks/useRetryDrill';
 
 interface AdvantageGraphProps {
   moves: AnalyzedMove[];
@@ -188,8 +189,13 @@ export const AdvantageGraph: React.FC<AdvantageGraphProps> = ({
           </span>
           <span>{hoveredPoint.move.san}</span>
           <span
-            style={{ color: CLASSIFICATION_META[hoveredPoint.move.classification].color }}
-            className="font-bold"
+            style={
+              hoveredPoint.move.color === reviewColor ||
+              !INACCURACY_SET.has(hoveredPoint.move.classification)
+                ? { color: CLASSIFICATION_META[hoveredPoint.move.classification].color }
+                : undefined
+            }
+            className="font-bold text-stone-300"
           >
             {scoreToDisplayEval(hoveredPoint.move.evalAfter, {
               isCheckmate: hoveredPoint.move.isCheckmate,

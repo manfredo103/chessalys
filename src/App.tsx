@@ -579,7 +579,7 @@ export function App() {
             </button>
             <button
               type="button"
-              disabled={!analysis && activeMoves.length === 0}
+              disabled={!analysis}
               onClick={() => handleTabSwitch('retry')}
               className={`inline-flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-bold transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
                 activeTab === 'retry'
@@ -597,8 +597,8 @@ export function App() {
             </button>
           </div>
 
-          {/* Perspective Switcher Strip (Reviewing as White / Black) */}
-          {parsedGame && activeTab === 'review' && (
+          {/* Single Perspective Switcher Strip (shown on both Review & Report tabs) */}
+          {parsedGame && (activeTab === 'review' || activeTab === 'report') && (
             <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#1b1917] border border-white/6 shrink-0">
               <span className="text-[11px] font-semibold text-stone-400">Reviewing as:</span>
               <div className="flex items-center gap-1">
@@ -680,9 +680,9 @@ export function App() {
           {activeTab === 'report' && (
             analysis ? (
               <GameReportPanel
+                key={analysis.id}
                 analysis={analysis}
                 reviewColor={reviewColor}
-                onChangeReviewColor={setReviewColor}
                 onJumpToPly={(ply) => {
                   review.goToPly(ply, false);
                   setActiveTab('review');

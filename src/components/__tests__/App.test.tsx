@@ -2,7 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import App from '../../App';
 import { CoachCard } from '../review/CoachCard';
-import type { AnalyzedMove } from '../../types/analysis';
+import { GameReportPanel } from '../review/GameReportPanel';
+import { MoveList } from '../review/MoveList';
+import { parseSingleGame } from '../../utils/pgn';
+import type { AnalyzedMove, GameAnalysisResult } from '../../types/analysis';
 
 const MOCK_BLACK_BLUNDER: AnalyzedMove = {
   ply: 10,
@@ -20,8 +23,6 @@ const MOCK_BLACK_BLUNDER: AnalyzedMove = {
   coreKeyAfter: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq',
   isCheck: false,
   isCheckmate: false,
-  isStalemate: false,
-  isDraw: false,
   legalMoveCountBefore: 20,
   capturedByWhite: [],
   capturedByBlack: [],
@@ -96,5 +97,67 @@ describe('App UI smoke test', () => {
     expect(screen.getByText('Qe7 is a Blunder')).toBeInTheDocument();
     expect(screen.getByText('Show Best Line')).toBeInTheDocument();
     expect(screen.getByText('Retry Move')).toBeInTheDocument();
+  });
+
+  it('disables clicking opponent blunder counts in GameReportPanel', () => {
+    const emptyCounts = {
+      brilliant: 0, great: 0, best: 1, excellent: 0, good: 0, book: 0,
+      inaccuracy: 0, mistake: 0, miss: 0, blunder: 0,
+    };
+    const emptyPhases = {
+      opening: { accuracy: 90, grade: 'best' as const, moves: 1 },
+      middlegame: { accuracy: null, grade: null, moves: 0 },
+      endgame: { accuracy: null, grade: null, moves: 0 },
+    };
+    const mockAnalysis: GameAnalysisResult = {
+      id: 'g-1',
+      pgn: '1. e4 e5',
+      headers: {},
+      initialFen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+      result: '1-0',
+      opening: null,
+      moves: [MOCK_BLACK_BLUNDER],
+      white: { name: 'White', accuracy: 92, estimatedRating: 2100, acpl: 15, counts: { ...emptyCounts }, phases: emptyPhases },
+      black: { name: 'Black', accuracy: 45, estimatedRating: 700, acpl: 140, counts: { ...emptyCounts, blunder: 1 }, phases: emptyPhases },
+      depth: 15,
+      analyzedAt: Date.now(),
+    };
+
+    const onJump = vi.fn();
+    render(
+      <GameReportPanel
+        analysis={mockAnalysis}
+        reviewColor="w"
+        onJumpToPly={onJump}
+        onStartRetryDrill={vi.fn()}
+      />
+    );
+
+    const blunderRow = screen.getByText('Blunder').closest('div')!.parentElement!;
+    const buttons = blunderRow.querySelectorAll('button');
+    // Black's blunder count button (index 1) must be disabled when reviewing as White
+    expect(buttons[1]).toBeDisabled();
+  });
+
+  it('aligns Black-first custom FEN moves in the Black column of MoveList', () => {
+    const parsed = parseSingleGame(`[SetUp "1"]
+[FEN "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 15"]
+
+15... e5 16. Nf3`);
+    render(
+      <MoveList
+        parsedMoves={parsed.moves}
+        analyzedByPly={new Map()}
+        currentPly={0}
+        reviewColor="w"
+        opening={null}
+        onSelectPly={vi.fn()}
+      />
+    );
+    expect(screen.getByText('15.')).toBeInTheDocument();
+    expect(screen.getByText('...')).toBeInTheDocument();
+    expect(screen.getByText('e5')).toBeInTheDocument();
+    expect(screen.getByText('16.')).toBeInTheDocument();
+    expect(screen.getByText('Nf3')).toBeInTheDocument();
   });
 });

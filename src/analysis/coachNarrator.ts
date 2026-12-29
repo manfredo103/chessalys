@@ -8,7 +8,7 @@ import type {
   PvLine,
 } from '../types/analysis';
 import { CLASSIFICATION_META } from '../types/analysis';
-import { PIECE_VALUES } from '../utils/pgn';
+import { computeMaterialDiff, PIECE_VALUES } from '../utils/pgn';
 import { isLosingMateFor, isWinningMateFor } from './winProbability';
 
 const PIECE_NAMES: Record<PieceType, string> = {
@@ -40,7 +40,8 @@ export interface CoachNarrative {
 
 function simulateMaterialSwing(fen: string, uciMoves: string[], perspective: 'w' | 'b', maxPlies = 4): number {
   const chess = new Chess(fen);
-  const startMat = boardMaterialFor(chess, perspective);
+  const materialFor = () => (perspective === 'w' ? computeMaterialDiff(chess) : -computeMaterialDiff(chess));
+  const startMat = materialFor();
   const limit = Math.min(maxPlies, uciMoves.length);
   for (let i = 0; i < limit; i++) {
     const uci = uciMoves[i];
@@ -56,19 +57,7 @@ function simulateMaterialSwing(fen: string, uciMoves: string[], perspective: 'w'
       break;
     }
   }
-  return boardMaterialFor(chess, perspective) - startMat;
-}
-
-function boardMaterialFor(chess: Chess, color: 'w' | 'b'): number {
-  let total = 0;
-  for (const row of chess.board()) {
-    for (const sq of row) {
-      if (!sq) continue;
-      const val = PIECE_VALUES[sq.type as PieceType];
-      total += sq.color === color ? val : -val;
-    }
-  }
-  return total;
+  return materialFor() - startMat;
 }
 
 /**

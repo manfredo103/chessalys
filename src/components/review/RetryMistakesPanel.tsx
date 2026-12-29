@@ -33,7 +33,6 @@ export interface RetryDrillState {
   feedbackStatus: RetryFeedbackStatus;
   feedbackMessage: string;
   hintShown: boolean;
-  lastAttemptSan?: string;
 }
 
 interface RetryMistakesPanelProps {

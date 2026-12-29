@@ -106,6 +106,31 @@ export const ImportModal: React.FC<ImportModalProps> = ({
     setPgnError(null);
   };
 
+  const depthSelector = (
+    <div className="flex items-center gap-1.5">
+      <span className="text-[11px] font-semibold text-stone-400 mr-1">Depth:</span>
+      {(['fast', 'standard', 'deep'] as AnalysisDepthPreset[]).map((p) => {
+        const info = DEPTH_PRESET_VALUES[p];
+        const active = depthPreset === p;
+        return (
+          <button
+            key={p}
+            type="button"
+            title={info.description}
+            onClick={() => onChangeDepthPreset(p)}
+            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+              active
+                ? 'bg-[#81b64c]/25 text-[#b4e380] border border-[#81b64c]/60'
+                : 'bg-white/6 text-stone-400 hover:text-stone-200 border border-transparent'
+            }`}
+          >
+            {info.label} ({info.depth})
+          </button>
+        );
+      })}
+    </div>
+  );
+
   return (
     <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
       <div className="w-full max-w-2xl bg-[#262421] border border-white/12 rounded-2xl shadow-2xl overflow-hidden my-auto">
@@ -238,28 +263,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
 
               {/* Engine Depth Selector + Analyze CTA */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[11px] font-semibold text-stone-400 mr-1">Depth:</span>
-                  {(['fast', 'standard', 'deep'] as AnalysisDepthPreset[]).map((p) => {
-                    const info = DEPTH_PRESET_VALUES[p];
-                    const active = depthPreset === p;
-                    return (
-                      <button
-                        key={p}
-                        type="button"
-                        title={info.description}
-                        onClick={() => onChangeDepthPreset(p)}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
-                          active
-                            ? 'bg-[#81b64c]/25 text-[#b4e380] border border-[#81b64c]/60'
-                            : 'bg-white/6 text-stone-400 hover:text-stone-200 border border-transparent'
-                        }`}
-                      >
-                        {info.label} ({info.depth})
-                      </button>
-                    );
-                  })}
-                </div>
+                {depthSelector}
 
                 <button
                   type="button"
@@ -307,31 +311,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                 </button>
               </form>
 
-              {/* Engine Depth Selector */}
-              <div className="flex items-center gap-1.5">
-                <span className="text-[11px] font-semibold text-stone-400 mr-1">
-                  Analysis Depth:
-                </span>
-                {(['fast', 'standard', 'deep'] as AnalysisDepthPreset[]).map((p) => {
-                  const info = DEPTH_PRESET_VALUES[p];
-                  const active = depthPreset === p;
-                  return (
-                    <button
-                      key={p}
-                      type="button"
-                      title={info.description}
-                      onClick={() => onChangeDepthPreset(p)}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
-                        active
-                          ? 'bg-[#81b64c]/25 text-[#b4e380] border border-[#81b64c]/60'
-                          : 'bg-white/6 text-stone-400 hover:text-stone-200 border border-transparent'
-                      }`}
-                    >
-                      {info.label} ({info.depth})
-                    </button>
-                  );
-                })}
-              </div>
+              {depthSelector}
 
               {remoteError && (
                 <p className="text-xs text-[#ff7769] bg-[#ca3431]/15 border border-[#ca3431]/40 rounded-lg px-3 py-2">

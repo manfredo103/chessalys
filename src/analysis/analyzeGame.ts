@@ -2,18 +2,21 @@ import type {
   AnalyzedMove,
   EngineScore,
   GameAnalysisResult,
+  GamePhase,
   MoveClassification,
   ParsedGame,
+  ParsedMove,
   PvLine,
 } from '../types/analysis';
 import { getStockfishClient, type StockfishClient } from '../engine/stockfishClient';
 import {
   annotateGameOpenings,
   loadOpeningBook,
+  type GameOpeningAnnotation,
   type OpeningBookIndex,
 } from './openingBook';
 import { classifyMove } from './classifier';
-import { buildPlayerSummary, detectGamePhases, findKeyMoments } from './metrics';
+import { buildPlayerSummary, detectGamePhases } from './metrics';
 import { generateCoachNarrative } from './coachNarrator';
 
 export interface AnalyzeGameOptions {
@@ -35,10 +38,108 @@ function primaryScore(lines: PvLine[], fallback: EngineScore = DEFAULT_START_SCO
   return lines[0]?.score ?? fallback;
 }
 
+function buildAnalyzedMove(params: {
+  move: ParsedMove;
+  topLinesBefore: PvLine[];
+  bestReplyLines: PvLine[];
+  openingAnn: GameOpeningAnnotation;
+  phase: GamePhase;
+  previousMove?: ParsedMove;
+  previousMoveClassification?: MoveClassification;
+}): AnalyzedMove {
+  const {
+    move,
+    topLinesBefore,
+    bestReplyLines,
+    openingAnn,
+    phase,
+    previousMove,
+    previousMoveClassification,
+  } = params;
+
+  const evalBefore = primaryScore(topLinesBefore);
+  const evalAfter = move.isCheckmate
+    ? { type: 'mate' as const, value: move.color === 'w' ? 1 : -1 }
+    : primaryScore(bestReplyLines, evalBefore);
+
+  const plyOpen = openingAnn.plyMatches[move.ply - 1];
+
+  const cls = classifyMove({
+    move,
+    evalBefore,
+    evalAfter,
+    topLinesBefore,
+    bestReplyLines,
+    isBookCandidate: Boolean(plyOpen?.isBookCandidate),
+    previousMove,
+    previousMoveClassification,
+  });
+
+  const narrative = generateCoachNarrative({
+    move,
+    classification: cls.classification,
+    evalBefore,
+    evalAfter,
+    topLinesBefore,
+    bestReplyLines,
+    opening: plyOpen?.opening ?? openingAnn.gameOpening ?? undefined,
+    tacticalTags: cls.tacticalTags,
+    previousMoveClassification,
+  });
+
+  return {
+    ...move,
+    evalBefore,
+    evalAfter,
+    winProbBefore: cls.winProbBefore,
+    winProbAfter: cls.winProbAfter,
+    expectedPointsLost: cls.expectedPointsLost,
+    moveAccuracy: cls.moveAccuracy,
+    centipawnLoss: cls.centipawnLoss,
+    classification: cls.classification,
+    bestMoveUci: topLinesBefore[0]?.uciMoves[0] ?? move.uci,
+    bestMoveSan: topLinesBefore[0]?.sanMoves[0] ?? move.san,
+    topLinesBefore,
+    bestReplyLines,
+    phase,
+    opening: plyOpen?.opening,
+    isBook: cls.isBook,
+    coachTitle: narrative.coachTitle,
+    coachComment: narrative.coachComment,
+    tacticalTags: [...cls.tacticalTags, ...narrative.extraTags],
+  };
+}
+
+function finalizeGameAnalysis(
+  parsed: ParsedGame,
+  analyzedMoves: AnalyzedMove[],
+  openingAnn: GameOpeningAnnotation,
+  meta: {
+    depth: number;
+    source?: GameAnalysisResult['source'];
+    sourceUsername?: string;
+  }
+): GameAnalysisResult {
+  return {
+    id: `game-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    pgn: parsed.pgn,
+    headers: parsed.headers,
+    initialFen: parsed.initialFen,
+    result: parsed.result,
+    opening: openingAnn.gameOpening,
+    moves: analyzedMoves,
+    white: buildPlayerSummary(parsed.whiteName, parsed.whiteElo, analyzedMoves, 'w'),
+    black: buildPlayerSummary(parsed.blackName, parsed.blackElo, analyzedMoves, 'b'),
+    depth: meta.depth,
+    analyzedAt: Date.now(),
+    source: meta.source,
+    sourceUsername: meta.sourceUsername,
+  };
+}
+
 /**
- * Pure assembly function: given a parsed game, an array of MultiPV evaluations for
- * positions [0..N] (initialFen + after each ply), and an opening book index,
- * produces the complete GameAnalysisResult.
+ * Pure assembly function: given a parsed game, MultiPV evaluations for positions [0..N],
+ * and an opening book index, produces the complete GameAnalysisResult.
  */
 export function assembleGameAnalysis(
   parsed: ParsedGame,
@@ -55,89 +156,20 @@ export function assembleGameAnalysis(
   const analyzedMoves: AnalyzedMove[] = [];
 
   for (let i = 0; i < parsed.moves.length; i++) {
-    const move = parsed.moves[i];
-    const topLinesBefore = positionLines[i] ?? [];
-    const bestReplyLines = positionLines[i + 1] ?? [];
-    const evalBefore = primaryScore(topLinesBefore);
-    const evalAfter = move.isCheckmate
-      ? { type: 'mate' as const, value: move.color === 'w' ? 1 : -1 }
-      : primaryScore(bestReplyLines, evalBefore);
-
-    const prevMove = i > 0 ? parsed.moves[i - 1] : undefined;
-    const prevClass: MoveClassification | undefined =
-      i > 0 ? analyzedMoves[i - 1].classification : undefined;
-
-    const plyOpen = openingAnn.plyMatches[i];
-
-    const cls = classifyMove({
-      move,
-      evalBefore,
-      evalAfter,
-      topLinesBefore,
-      bestReplyLines,
-      isBookCandidate: Boolean(plyOpen?.isBookCandidate),
-      previousMove: prevMove,
-      previousMoveClassification: prevClass,
-    });
-
-    const narrative = generateCoachNarrative({
-      move,
-      classification: cls.classification,
-      evalBefore,
-      evalAfter,
-      topLinesBefore,
-      bestReplyLines,
-      opening: plyOpen?.opening ?? openingAnn.gameOpening ?? undefined,
-      tacticalTags: cls.tacticalTags,
-      previousMoveClassification: prevClass,
-    });
-
-    const bestMoveUci = topLinesBefore[0]?.uciMoves[0] ?? move.uci;
-    const bestMoveSan = topLinesBefore[0]?.sanMoves[0] ?? move.san;
-
-    analyzedMoves.push({
-      ...move,
-      evalBefore,
-      evalAfter,
-      winProbBefore: cls.winProbBefore,
-      winProbAfter: cls.winProbAfter,
-      expectedPointsLost: cls.expectedPointsLost,
-      moveAccuracy: cls.moveAccuracy,
-      centipawnLoss: cls.centipawnLoss,
-      classification: cls.classification,
-      bestMoveUci,
-      bestMoveSan,
-      topLinesBefore,
-      bestReplyLines,
-      phase: phases[i] ?? 'middlegame',
-      opening: plyOpen?.opening,
-      isBook: cls.isBook,
-      coachTitle: narrative.coachTitle,
-      coachComment: narrative.coachComment,
-      tacticalTags: [...cls.tacticalTags, ...narrative.extraTags],
-    });
+    analyzedMoves.push(
+      buildAnalyzedMove({
+        move: parsed.moves[i],
+        topLinesBefore: positionLines[i] ?? [],
+        bestReplyLines: positionLines[i + 1] ?? [],
+        openingAnn,
+        phase: phases[i] ?? 'middlegame',
+        previousMove: i > 0 ? parsed.moves[i - 1] : undefined,
+        previousMoveClassification: i > 0 ? analyzedMoves[i - 1].classification : undefined,
+      })
+    );
   }
 
-  const white = buildPlayerSummary(parsed.whiteName, parsed.whiteElo, analyzedMoves, 'w');
-  const black = buildPlayerSummary(parsed.blackName, parsed.blackElo, analyzedMoves, 'b');
-  const keyMoments = findKeyMoments(analyzedMoves);
-
-  return {
-    id: `game-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-    pgn: parsed.pgn,
-    headers: parsed.headers,
-    initialFen: parsed.initialFen,
-    result: parsed.result,
-    opening: openingAnn.gameOpening,
-    moves: analyzedMoves,
-    white,
-    black,
-    keyMoments,
-    depth: meta.depth,
-    analyzedAt: Date.now(),
-    source: meta.source,
-    sourceUsername: meta.sourceUsername,
-  };
+  return finalizeGameAnalysis(parsed, analyzedMoves, openingAnn, meta);
 }
 
 /**
@@ -154,7 +186,7 @@ export async function analyzeGame(
   const openingAnn = annotateGameOpenings(parsed.moves, book);
   const phases = detectGamePhases(parsed.moves, openingAnn.lastBookPly);
 
-  await client.newGame();
+  await client.newGame(signal);
   if (signal?.aborted) {
     throw new DOMException('Analysis aborted', 'AbortError');
   }
@@ -163,30 +195,26 @@ export async function analyzeGame(
   const positionLines: PvLine[][] = [];
   const analyzedMoves: AnalyzedMove[] = [];
 
-  // Position 0: initial FEN (fast depth on standard starting position)
   const isStandardStart = parsed.initialFen.startsWith(
     'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq'
   );
-  const initDepth = isStandardStart ? Math.min(depth, 10) : depth;
   const pos0Lines = await client.evaluatePosition(parsed.initialFen, {
-    depth: initDepth,
+    depth: isStandardStart ? Math.min(depth, 10) : depth,
     multiPv: 3,
     signal,
   });
   positionLines.push(pos0Lines);
   onProgress?.({ completedPlies: 0, totalPlies });
 
-  // Evaluate positions 1..N
   for (let i = 0; i < totalPlies; i++) {
     if (signal?.aborted) {
       throw new DOMException('Analysis aborted', 'AbortError');
     }
 
     const move = parsed.moves[i];
-    const nextPlyIsBook = Boolean(openingAnn.plyMatches[i + 1]?.isBookCandidate);
     const curPlyIsBook = Boolean(openingAnn.plyMatches[i]?.isBookCandidate);
-    const targetDepth =
-      curPlyIsBook && nextPlyIsBook ? Math.min(depth, 12) : depth;
+    const nextPlyIsBook = Boolean(openingAnn.plyMatches[i + 1]?.isBookCandidate);
+    const targetDepth = curPlyIsBook && nextPlyIsBook ? Math.min(depth, 12) : depth;
 
     const replyLines = await client.evaluatePosition(move.fenAfter, {
       depth: targetDepth,
@@ -195,60 +223,15 @@ export async function analyzeGame(
     });
     positionLines.push(replyLines);
 
-    const topLinesBefore = positionLines[i];
-    const evalBefore = primaryScore(topLinesBefore);
-    const evalAfter = move.isCheckmate
-      ? { type: 'mate' as const, value: move.color === 'w' ? 1 : -1 }
-      : primaryScore(replyLines, evalBefore);
-
-    const prevMove = i > 0 ? parsed.moves[i - 1] : undefined;
-    const prevClass = i > 0 ? analyzedMoves[i - 1].classification : undefined;
-    const plyOpen = openingAnn.plyMatches[i];
-
-    const cls = classifyMove({
+    const analyzedMove = buildAnalyzedMove({
       move,
-      evalBefore,
-      evalAfter,
-      topLinesBefore,
+      topLinesBefore: positionLines[i],
       bestReplyLines: replyLines,
-      isBookCandidate: Boolean(plyOpen?.isBookCandidate),
-      previousMove: prevMove,
-      previousMoveClassification: prevClass,
-    });
-
-    const narrative = generateCoachNarrative({
-      move,
-      classification: cls.classification,
-      evalBefore,
-      evalAfter,
-      topLinesBefore,
-      bestReplyLines: replyLines,
-      opening: plyOpen?.opening ?? openingAnn.gameOpening ?? undefined,
-      tacticalTags: cls.tacticalTags,
-      previousMoveClassification: prevClass,
-    });
-
-    const analyzedMove: AnalyzedMove = {
-      ...move,
-      evalBefore,
-      evalAfter,
-      winProbBefore: cls.winProbBefore,
-      winProbAfter: cls.winProbAfter,
-      expectedPointsLost: cls.expectedPointsLost,
-      moveAccuracy: cls.moveAccuracy,
-      centipawnLoss: cls.centipawnLoss,
-      classification: cls.classification,
-      bestMoveUci: topLinesBefore[0]?.uciMoves[0] ?? move.uci,
-      bestMoveSan: topLinesBefore[0]?.sanMoves[0] ?? move.san,
-      topLinesBefore,
-      bestReplyLines: replyLines,
+      openingAnn,
       phase: phases[i] ?? 'middlegame',
-      opening: plyOpen?.opening,
-      isBook: cls.isBook,
-      coachTitle: narrative.coachTitle,
-      coachComment: narrative.coachComment,
-      tacticalTags: [...cls.tacticalTags, ...narrative.extraTags],
-    };
+      previousMove: i > 0 ? parsed.moves[i - 1] : undefined,
+      previousMoveClassification: i > 0 ? analyzedMoves[i - 1].classification : undefined,
+    });
 
     analyzedMoves.push(analyzedMove);
     onProgress?.({
@@ -258,24 +241,9 @@ export async function analyzeGame(
     });
   }
 
-  const white = buildPlayerSummary(parsed.whiteName, parsed.whiteElo, analyzedMoves, 'w');
-  const black = buildPlayerSummary(parsed.blackName, parsed.blackElo, analyzedMoves, 'b');
-  const keyMoments = findKeyMoments(analyzedMoves);
-
-  return {
-    id: `game-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-    pgn: parsed.pgn,
-    headers: parsed.headers,
-    initialFen: parsed.initialFen,
-    result: parsed.result,
-    opening: openingAnn.gameOpening,
-    moves: analyzedMoves,
-    white,
-    black,
-    keyMoments,
+  return finalizeGameAnalysis(parsed, analyzedMoves, openingAnn, {
     depth,
-    analyzedAt: Date.now(),
     source,
     sourceUsername,
-  };
+  });
 }

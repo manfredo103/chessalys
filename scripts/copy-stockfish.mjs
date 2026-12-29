@@ -71,22 +71,6 @@ function main() {
     }
   }
 
-  // Write manifest metadata
-  fs.writeFileSync(
-    path.join(outDir, 'manifest.json'),
-    JSON.stringify(
-      {
-        sourceJs: path.basename(pair.js),
-        sourceWasm: path.basename(pair.wasm),
-        js: '/engine/stockfish.js',
-        wasm: '/engine/stockfish.wasm',
-      },
-      null,
-      2
-    ),
-    'utf8'
-  );
-
   console.log(`Copied Stockfish engine: ${path.basename(pair.js)} + ${path.basename(pair.wasm)} -> public/engine/`);
 }
 

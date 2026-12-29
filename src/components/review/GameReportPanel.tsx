@@ -9,12 +9,12 @@ import {
   type PieceColor,
 } from '../../types/analysis';
 import { findKeyMoments } from '../../analysis/metrics';
+import { INACCURACY_SET } from '../../hooks/useRetryDrill';
 import { ClassificationIcon } from '../board/ClassificationIcon';
 
 interface GameReportPanelProps {
   analysis: GameAnalysisResult;
   reviewColor: PieceColor;
-  onChangeReviewColor: (color: PieceColor) => void;
   onJumpToPly: (ply: number) => void;
   onStartRetryDrill: (color: PieceColor) => void;
 }
@@ -28,7 +28,6 @@ const PHASE_LABELS: Record<GamePhase, string> = {
 export const GameReportPanel: React.FC<GameReportPanelProps> = ({
   analysis,
   reviewColor,
-  onChangeReviewColor,
   onJumpToPly,
   onStartRetryDrill,
 }) => {
@@ -72,30 +71,6 @@ export const GameReportPanel: React.FC<GameReportPanelProps> = ({
           <span className="text-[11px] font-mono text-stone-400">
             Depth {analysis.depth} · {analysis.result}
           </span>
-        </div>
-
-        {/* Reviewing Perspective Toggle */}
-        <div className="flex items-center justify-between gap-2 mb-3 bg-black/25 rounded-lg p-1 border border-white/6">
-          <span className="text-[11px] font-semibold text-stone-400 pl-2">Reviewing as:</span>
-          <div className="flex gap-1">
-            {(['w', 'b'] as PieceColor[]).map((c) => {
-              const active = reviewColor === c;
-              return (
-                <button
-                  key={c}
-                  type="button"
-                  onClick={() => onChangeReviewColor(c)}
-                  className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition cursor-pointer ${
-                    active
-                      ? 'bg-[#81b64c] text-[#141311]'
-                      : 'text-stone-400 hover:text-stone-200'
-                  }`}
-                >
-                  {c === 'w' ? 'White' : 'Black'}
-                </button>
-              );
-            })}
-          </div>
         </div>
 
         {/* Player Name Headers */}
@@ -194,49 +169,45 @@ export const GameReportPanel: React.FC<GameReportPanelProps> = ({
         <div className="divide-y divide-white/5">
           {CLASSIFICATION_ORDER.map((cls) => {
             const meta = CLASSIFICATION_META[cls];
+            const isNegative = INACCURACY_SET.has(cls);
             const wCount = white.counts[cls];
             const bCount = black.counts[cls];
+            const wClickable = wCount > 0 && (reviewColor === 'w' || !isNegative);
+            const bClickable = bCount > 0 && (reviewColor === 'b' || !isNegative);
+
+            const renderCountCell = (color: PieceColor, count: number, clickable: boolean) => (
+              <div className="flex justify-center">
+                <button
+                  type="button"
+                  disabled={!clickable}
+                  onClick={() => jumpToClassification(color, cls)}
+                  style={clickable ? { color: meta.color } : undefined}
+                  className={`min-w-[34px] py-0.5 rounded font-bold transition ${
+                    clickable
+                      ? 'hover:bg-white/10 cursor-pointer'
+                      : count > 0
+                      ? 'text-stone-500 cursor-default'
+                      : 'text-stone-600 cursor-default'
+                  }`}
+                >
+                  {count}
+                </button>
+              </div>
+            );
+
             return (
               <div
                 key={cls}
                 className="grid grid-cols-[1fr_auto_1fr] items-center py-1 text-xs"
               >
-                <div className="flex justify-center">
-                  <button
-                    type="button"
-                    disabled={wCount === 0}
-                    onClick={() => jumpToClassification('w', cls)}
-                    style={wCount > 0 ? { color: meta.color } : undefined}
-                    className={`min-w-[34px] py-0.5 rounded font-bold transition ${
-                      wCount > 0
-                        ? 'hover:bg-white/10 cursor-pointer'
-                        : 'text-stone-600 cursor-default'
-                    }`}
-                  >
-                    {wCount}
-                  </button>
-                </div>
+                {renderCountCell('w', wCount, wClickable)}
 
                 <div className="flex items-center gap-2 w-32 justify-center">
                   <ClassificationIcon classification={cls} size="xs" />
                   <span className="text-stone-200 font-medium">{meta.label}</span>
                 </div>
 
-                <div className="flex justify-center">
-                  <button
-                    type="button"
-                    disabled={bCount === 0}
-                    onClick={() => jumpToClassification('b', cls)}
-                    style={bCount > 0 ? { color: meta.color } : undefined}
-                    className={`min-w-[34px] py-0.5 rounded font-bold transition ${
-                      bCount > 0
-                        ? 'hover:bg-white/10 cursor-pointer'
-                        : 'text-stone-600 cursor-default'
-                    }`}
-                  >
-                    {bCount}
-                  </button>
-                </div>
+                {renderCountCell('b', bCount, bClickable)}
               </div>
             );
           })}

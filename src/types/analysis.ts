@@ -56,8 +56,6 @@ export interface ParsedMove {
   coreKeyAfter: string;
   isCheck: boolean;
   isCheckmate: boolean;
-  isStalemate: boolean;
-  isDraw: boolean;
   legalMoveCountBefore: number;
   capturedByWhite: PieceType[];
   capturedByBlack: PieceType[];
@@ -152,7 +150,6 @@ export interface GameAnalysisResult {
   moves: AnalyzedMove[];
   white: PlayerSummary;
   black: PlayerSummary;
-  keyMoments: KeyMoment[];
   depth: number;
   analyzedAt: number;
   source?: 'pgn' | 'chesscom' | 'lichess' | 'sample';
@@ -192,9 +189,7 @@ export const CLASSIFICATION_ORDER: MoveClassification[] = [
 export interface ClassificationMeta {
   key: MoveClassification;
   label: string;
-  symbol: string;
   color: string;
-  bgTint: string;
   description: string;
 }
 
@@ -202,81 +197,61 @@ export const CLASSIFICATION_META: Record<MoveClassification, ClassificationMeta>
   brilliant: {
     key: 'brilliant',
     label: 'Brilliant',
-    symbol: '!!',
     color: '#1bada6',
-    bgTint: 'rgba(27, 173, 166, 0.16)',
     description: 'A daring piece sacrifice that maintains or strengthens your position.',
   },
   great: {
     key: 'great',
     label: 'Great',
-    symbol: '!',
     color: '#5c8bb0',
-    bgTint: 'rgba(92, 139, 176, 0.16)',
     description: 'The only strong move in a critical position.',
   },
   best: {
     key: 'best',
     label: 'Best',
-    symbol: '★',
     color: '#96bc4b',
-    bgTint: 'rgba(150, 188, 75, 0.16)',
     description: 'The top move recommended by the engine.',
   },
   excellent: {
     key: 'excellent',
     label: 'Excellent',
-    symbol: '✓',
     color: '#96bc4b',
-    bgTint: 'rgba(150, 188, 75, 0.12)',
     description: 'Almost as strong as the absolute best move.',
   },
   good: {
     key: 'good',
     label: 'Good',
-    symbol: '✓',
     color: '#96af8b',
-    bgTint: 'rgba(150, 175, 139, 0.12)',
     description: 'A solid move, though slightly stronger options existed.',
   },
   book: {
     key: 'book',
     label: 'Book',
-    symbol: '📖',
     color: '#a88865',
-    bgTint: 'rgba(168, 136, 101, 0.16)',
     description: 'An established opening theory move.',
   },
   inaccuracy: {
     key: 'inaccuracy',
     label: 'Inaccuracy',
-    symbol: '?!',
     color: '#f7c631',
-    bgTint: 'rgba(247, 198, 49, 0.15)',
     description: 'A minor slip that gives away some advantage.',
   },
   mistake: {
     key: 'mistake',
     label: 'Mistake',
-    symbol: '?',
     color: '#e58f2a',
-    bgTint: 'rgba(229, 143, 42, 0.16)',
     description: 'A noticeable error that worsens your position.',
   },
   miss: {
     key: 'miss',
     label: 'Miss',
-    symbol: '×',
     color: '#ff7769',
-    bgTint: 'rgba(255, 119, 105, 0.16)',
     description: 'Missed a clear chance to win material, force mate, or punish an error.',
   },
   blunder: {
     key: 'blunder',
     label: 'Blunder',
-    symbol: '??',
     color: '#ca3431',
-    bgTint: 'rgba(202, 52, 49, 0.18)',
     description: 'A serious error that drastically swings the game.',
   },
 };

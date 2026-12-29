@@ -51,11 +51,13 @@ export function loadOpeningBook(): Promise<OpeningBookIndex> {
     try {
       const res = await fetch(`${import.meta.env.BASE_URL}openings/eco-book.json`);
       if (!res.ok) {
+        cachedBookPromise = null;
         return createOpeningBookIndex(FALLBACK_OPENINGS);
       }
       const data = (await res.json()) as OpeningBookPayload;
       return createOpeningBookIndex(data);
     } catch {
+      cachedBookPromise = null;
       return createOpeningBookIndex(FALLBACK_OPENINGS);
     }
   })();

@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
 import type { BoardTheme, MoveClassification, PieceColor, PieceType } from '../../types/analysis';
 import { CLASSIFICATION_META } from '../../types/analysis';
@@ -214,14 +214,14 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
     return { chess: c, pieces: map, checkedKingSquare: checkSq };
   }, [fen]);
 
-  // Reset user selections & user annotations whenever FEN changes
-  const prevFenRef = useRef(fen);
-  if (prevFenRef.current !== fen) {
-    prevFenRef.current = fen;
-    if (selectedSquare !== null) setSelectedSquare(null);
-    if (pendingPromotion !== null) setPendingPromotion(null);
-    if (userArrows.length > 0) setUserArrows([]);
-  }
+  // Reset interaction states whenever FEN changes
+  useEffect(() => {
+    setSelectedSquare(null);
+    setPendingPromotion(null);
+    setUserArrows([]);
+    setDragState(null);
+    setRightDragStart(null);
+  }, [fen]);
 
   const legalDestinations = useMemo(() => {
     if (!interactive || !selectedSquare) return new Map<string, { isCapture: boolean; isPromotion: boolean }>();
@@ -373,6 +373,10 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
       ref={boardRef}
       onPointerMove={handleBoardPointerMove}
       onPointerUp={handleBoardPointerUp}
+      onPointerCancel={() => {
+        setDragState(null);
+        setRightDragStart(null);
+      }}
       onContextMenu={(e) => e.preventDefault()}
       className="relative aspect-square w-full select-none rounded-[4px] overflow-visible shadow-2xl ring-1 ring-black/40 touch-none"
     >

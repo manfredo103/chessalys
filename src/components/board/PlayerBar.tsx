@@ -10,7 +10,6 @@ interface PlayerBarProps {
   materialAdvantage: number; // positive if this player is ahead
   accuracy?: number;
   estimatedRating?: number;
-  isActiveTurn?: boolean;
 }
 
 export const PlayerBar: React.FC<PlayerBarProps> = ({
@@ -21,7 +20,6 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   materialAdvantage,
   accuracy,
   estimatedRating,
-  isActiveTurn,
 }) => {
   const capturedColor: PieceColor = color === 'w' ? 'b' : 'w';
 
@@ -34,7 +32,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
             color === 'w'
               ? 'bg-[#f0ece4] ring-black/25'
               : 'bg-[#46423d] ring-white/20'
-          } ${isActiveTurn ? 'ring-2 ring-[#81b64c]' : ''}`}
+          }`}
         >
           <PieceSvg color={color} type="k" lightOutlineOnBlack className="w-5 h-5" />
         </div>

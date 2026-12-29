@@ -61,6 +61,13 @@ describe('classifier', () => {
     const bxf3 = opera.moves[7];
     expect(bxf3.san).toBe('Bxf3');
     expect(detectPieceSacrifice(bxf3, opera.moves[6])).toBe(false);
+
+    // Already-trapped undefended rook on a1 ignored by a quiet knight move Nf3 is NOT a new sacrifice
+    const trappedRookGame = parseSingleGame(`[SetUp "1"]
+[FEN "6k1/5pbp/8/8/8/8/5PPP/R5NK w - - 0 1"]
+
+1. Nf3 Bxa1`);
+    expect(detectPieceSacrifice(trappedRookGame.moves[0])).toBe(false);
   });
 
   it('classifies Morphy 16. Qb8+!! unique mating queen sacrifice as Brilliant and 17. Rd8# checkmate as Best', () => {

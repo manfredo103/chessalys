@@ -29,6 +29,27 @@ describe('pgn utilities & sample games', () => {
     expect(parsed.moves.map((m) => m.san)).toEqual(['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6']);
   });
 
+  it('strips semicolon rest-of-line comments without deleting subsequent moves', () => {
+    const pgn = `1. e4 e5 ; King's pawn opening
+2. Nf3 Nc6 ; Develop knights
+3. Bc4 Bc5`;
+    const parsed = parseSingleGame(pgn);
+    expect(parsed.moves.map((m) => m.san)).toEqual(['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Bc5']);
+  });
+
+  it('preserves starting move number on custom Black-to-move FEN games', () => {
+    const pgn = `[SetUp "1"]
+[FEN "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 15"]
+
+15... e5 16. Nf3 Nc6`;
+    const parsed = parseSingleGame(pgn);
+    expect(parsed.moves.map((m) => ({ moveNumber: m.moveNumber, color: m.color, san: m.san }))).toEqual([
+      { moveNumber: 15, color: 'b', san: 'e5' },
+      { moveNumber: 16, color: 'w', san: 'Nf3' },
+      { moveNumber: 16, color: 'b', san: 'Nc6' },
+    ]);
+  });
+
   it('splits multi-game PGN files into individual selectable games', () => {
     const combined = `${SAMPLE_GAMES[0].pgn}\n\n${SAMPLE_GAMES[2].pgn}`;
     const previews = splitMultiGamePgn(combined);
