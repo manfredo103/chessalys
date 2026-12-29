@@ -1,0 +1,13 @@
+# Dependencies & build output
+node_modules/
+dist/
+*.local
+
+# Generated static assets (rebuilt via npm run setup:engine & setup:openings)
+public/engine/
+public/openings/
+
+# Logs & OS files
+npm-debug.log*
+.DS_Store
+Thumbs.db
