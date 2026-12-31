@@ -3,6 +3,7 @@ import type { AnalyzedMove, EngineScore, ParsedGame, PieceColor } from '../types
 import type { BoardArrow, SquareBadge } from '../components/board/ChessBoard';
 import type { PvPreviewState } from '../components/review/CoachCard';
 import type { RetryDrillState } from '../components/review/RetryMistakesPanel';
+import type { ExploreVariationState } from '../hooks/useExploreVariation';
 import { INACCURACY_SET } from '../hooks/useRetryDrill';
 
 export interface BoardDisplayState {
@@ -30,6 +31,8 @@ export function computeBoardDisplay(params: {
   reviewColor: PieceColor;
   showBestArrow: boolean;
   showBadges: boolean;
+  canExplore: boolean;
+  exploreVariation: ExploreVariationState | null;
   pvPreview: PvPreviewState | null;
   retryDrill: RetryDrillState | null;
   activeRetryMove: AnalyzedMove | null;
@@ -45,6 +48,8 @@ export function computeBoardDisplay(params: {
     reviewColor,
     showBestArrow,
     showBadges,
+    canExplore,
+    exploreVariation,
     pvPreview,
     retryDrill,
     activeRetryMove,
@@ -87,7 +92,58 @@ export function computeBoardDisplay(params: {
     };
   }
 
-  // 2. PV Preview Mode ("Show Best Line" / "Show Follow-up")
+  // 2. Hypothetical Variation Exploration Mode
+  if (activeTab === 'review' && exploreVariation) {
+    const curMove =
+      exploreVariation.stepIndex > 0
+        ? exploreVariation.moves[exploreVariation.stepIndex - 1]
+        : null;
+    const fen = curMove ? curMove.fenAfter : exploreVariation.baseFen;
+    const chess = new Chess(fen);
+    const isCheckmate = chess.isCheckmate();
+    const isGameOver = chess.isGameOver();
+
+    const arrows: BoardArrow[] = [];
+    if (showBestArrow && !isGameOver) {
+      const top1 = exploreVariation.lines[0]?.uciMoves[0];
+      const top2 = exploreVariation.lines[1]?.uciMoves[0];
+      if (top2 && top2.length >= 4 && top2 !== top1) {
+        arrows.push({
+          from: top2.slice(0, 2),
+          to: top2.slice(2, 4),
+          color: '#38bdf8',
+          opacity: 0.45,
+        });
+      }
+      if (top1 && top1.length >= 4) {
+        arrows.push({
+          from: top1.slice(0, 2),
+          to: top1.slice(2, 4),
+          color: '#81b64c',
+          opacity: 0.88,
+        });
+      }
+    }
+
+    const anchorEval =
+      exploreVariation.anchorPly > 0
+        ? analyzedByPly.get(exploreVariation.anchorPly)?.evalAfter ?? DEFAULT_EVAL
+        : activeMoves[0]?.evalBefore ?? DEFAULT_EVAL;
+
+    return {
+      fen,
+      lastMove: curMove ? { from: curMove.from, to: curMove.to } : exploreVariation.anchorLastMove,
+      arrows,
+      badge: null,
+      evalScore: exploreVariation.lines[0]?.score ?? anchorEval,
+      isCheckmate,
+      mover: curMove?.color,
+      interactive: !isGameOver,
+      hintSquare: null,
+    };
+  }
+
+  // 3. PV Preview Mode ("Show Best Line" / "Show Follow-up")
   if (pvPreview) {
     const replay = new Chess(pvPreview.baseFen);
     let lastMv: { from: string; to: string } | null = null;
@@ -120,12 +176,12 @@ export function computeBoardDisplay(params: {
       badge: null,
       evalScore: pvPreview.line.score,
       isCheckmate: replay.isCheckmate(),
-      interactive: false,
+      interactive: canExplore && !replay.isGameOver(),
       hintSquare: null,
     };
   }
 
-  // 3. Standard Review Mode
+  // 4. Standard Review Mode
   if (!parsedGame || currentPly === 0) {
     return {
       fen: parsedGame?.initialFen ?? DEFAULT_START_FEN,
@@ -134,7 +190,7 @@ export function computeBoardDisplay(params: {
       badge: null,
       evalScore: activeMoves[0]?.evalBefore ?? DEFAULT_EVAL,
       isCheckmate: false,
-      interactive: false,
+      interactive: canExplore,
       hintSquare: null,
     };
   }
@@ -171,7 +227,7 @@ export function computeBoardDisplay(params: {
     evalScore: am?.evalAfter ?? DEFAULT_EVAL,
     isCheckmate: pm.isCheckmate,
     mover: pm.color,
-    interactive: false,
+    interactive: canExplore && !pm.isCheckmate,
     hintSquare: null,
   };
 }

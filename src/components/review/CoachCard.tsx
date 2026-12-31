@@ -28,6 +28,7 @@ interface CoachCardProps {
   move: AnalyzedMove | null;
   reviewColor: 'w' | 'b';
   hasNextMove?: boolean;
+  canExplore?: boolean;
   isAnalyzing: boolean;
   progressText?: string;
   openingText?: string | null;
@@ -47,6 +48,7 @@ export const CoachCard: React.FC<CoachCardProps> = ({
   move,
   reviewColor,
   hasNextMove,
+  canExplore,
   isAnalyzing,
   progressText,
   openingText,
@@ -74,8 +76,8 @@ export const CoachCard: React.FC<CoachCardProps> = ({
               {isAnalyzing
                 ? progressText || 'Analyzing game with Stockfish 19 WASM...'
                 : openingText
-                ? `Opening: ${openingText}. Step forward with → or click any move below to review move-by-move.`
-                : 'Step forward with → or click any move in the list or graph to inspect Coach insights.'}
+                ? `Opening: ${openingText}. Step forward with →, click any move, or drag a piece on the board to explore a variation.`
+                : 'Step forward with →, click any move below, or drag a piece on the board to explore a variation.'}
             </p>
           </div>
         </div>
@@ -277,6 +279,11 @@ export const CoachCard: React.FC<CoachCardProps> = ({
             )}
           </div>
         )
+      )}
+      {canExplore && !pvPreview && (
+        <p className="mt-2 text-[10px] text-stone-500 text-center">
+          Drag or click any piece on the board to explore a hypothetical variation
+        </p>
       )}
     </div>
   );

@@ -30,6 +30,7 @@ import { EvalBar } from './components/board/EvalBar';
 import { PlayerBar } from './components/board/PlayerBar';
 import { AdvantageGraph } from './components/charts/AdvantageGraph';
 import { CoachCard } from './components/review/CoachCard';
+import { ExploreCard } from './components/review/ExploreCard';
 import { MoveList } from './components/review/MoveList';
 import { GameReportPanel } from './components/review/GameReportPanel';
 import { RetryMistakesPanel } from './components/review/RetryMistakesPanel';
@@ -66,6 +67,9 @@ export function App() {
     importModalOpen,
     setImportModalOpen,
     pvPreview,
+    exploreVariation,
+    exploreCurrentFen,
+    canExplore,
     retryDrill,
     activeRetryMove,
     boardDisplay,
@@ -107,6 +111,9 @@ export function App() {
   };
 
   const handleTabSwitch = (nextTab: RightPanelTab) => {
+    if (exploreVariation && nextTab !== 'review') {
+      review.exitExplore();
+    }
     if (nextTab === 'retry') {
       if (!retryDrill && analysis) {
         review.startRetryDrill(reviewColor);
@@ -443,7 +450,7 @@ export function App() {
                   interactive={boardDisplay.interactive}
                   allowedColor={boardDisplay.allowedColor}
                   hintSquare={boardDisplay.hintSquare}
-                  onAttemptMove={review.handleRetryAttempt}
+                  onAttemptMove={review.handleBoardMove}
                 />
               </div>
             </div>
@@ -468,31 +475,39 @@ export function App() {
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
-                    disabled={currentPly <= 0 || activeTab === 'retry'}
+                    disabled={
+                      activeTab === 'retry' ||
+                      (exploreVariation ? exploreVariation.stepIndex <= 0 : currentPly <= 0)
+                    }
                     onClick={() => {
                       setIsAutoplaying(false);
-                      review.goToPly(0, false);
+                      if (exploreVariation) review.stepExplore(0);
+                      else review.goToPly(0, false);
                     }}
-                    title="Start (Home)"
+                    title={exploreVariation ? 'Branch Start' : 'Start (Home)'}
                     className="p-2 rounded-lg text-stone-300 hover:text-white hover:bg-white/10 disabled:opacity-30 transition cursor-pointer disabled:cursor-not-allowed"
                   >
                     <ChevronFirst className="w-4 h-4" />
                   </button>
                   <button
                     type="button"
-                    disabled={currentPly <= 0 || activeTab === 'retry'}
+                    disabled={
+                      activeTab === 'retry' ||
+                      (exploreVariation ? exploreVariation.stepIndex <= 0 : currentPly <= 0)
+                    }
                     onClick={() => {
                       setIsAutoplaying(false);
-                      review.goToPly(currentPly - 1, false);
+                      if (exploreVariation) review.stepExplore(exploreVariation.stepIndex - 1);
+                      else review.goToPly(currentPly - 1, false);
                     }}
-                    title="Previous Move (←)"
+                    title={exploreVariation ? 'Undo Variation Move (←)' : 'Previous Move (←)'}
                     className="p-2 rounded-lg text-stone-300 hover:text-white hover:bg-white/10 disabled:opacity-30 transition cursor-pointer disabled:cursor-not-allowed"
                   >
                     <ChevronLeft className="w-5 h-5" />
                   </button>
                   <button
                     type="button"
-                    disabled={totalPlies === 0 || activeTab === 'retry'}
+                    disabled={totalPlies === 0 || activeTab === 'retry' || Boolean(exploreVariation)}
                     onClick={() => setIsAutoplaying((v) => !v)}
                     title="Autoplay (Space)"
                     className="px-3 py-1.5 rounded-lg bg-white/8 hover:bg-white/15 disabled:opacity-30 text-stone-100 transition cursor-pointer disabled:cursor-not-allowed"
@@ -505,24 +520,36 @@ export function App() {
                   </button>
                   <button
                     type="button"
-                    disabled={currentPly >= totalPlies || activeTab === 'retry'}
+                    disabled={
+                      activeTab === 'retry' ||
+                      (exploreVariation
+                        ? exploreVariation.stepIndex >= exploreVariation.moves.length
+                        : currentPly >= totalPlies)
+                    }
                     onClick={() => {
                       setIsAutoplaying(false);
-                      review.goToPly(currentPly + 1, true);
+                      if (exploreVariation) review.stepExplore(exploreVariation.stepIndex + 1);
+                      else review.goToPly(currentPly + 1, true);
                     }}
-                    title="Next Move (→)"
+                    title={exploreVariation ? 'Redo Variation Move (→)' : 'Next Move (→)'}
                     className="p-2 rounded-lg text-stone-300 hover:text-white hover:bg-white/10 disabled:opacity-30 transition cursor-pointer disabled:cursor-not-allowed"
                   >
                     <ChevronRight className="w-5 h-5" />
                   </button>
                   <button
                     type="button"
-                    disabled={currentPly >= totalPlies || activeTab === 'retry'}
+                    disabled={
+                      activeTab === 'retry' ||
+                      (exploreVariation
+                        ? exploreVariation.stepIndex >= exploreVariation.moves.length
+                        : currentPly >= totalPlies)
+                    }
                     onClick={() => {
                       setIsAutoplaying(false);
-                      review.goToPly(totalPlies, false);
+                      if (exploreVariation) review.stepExplore(exploreVariation.moves.length);
+                      else review.goToPly(totalPlies, false);
                     }}
-                    title="End (End)"
+                    title={exploreVariation ? 'End of Variation' : 'End (End)'}
                     className="p-2 rounded-lg text-stone-300 hover:text-white hover:bg-white/10 disabled:opacity-30 transition cursor-pointer disabled:cursor-not-allowed"
                   >
                     <ChevronLast className="w-4 h-4" />
@@ -623,33 +650,44 @@ export function App() {
             </div>
           )}
 
-          {/* Tab 1: Step-by-Step Review (Coach + Advantage Graph + Move List) */}
+          {/* Tab 1: Step-by-Step Review (Explore / Coach + Advantage Graph + Move List) */}
           {activeTab === 'review' && (
             <div className="flex-1 flex flex-col gap-3 min-h-0">
-              <CoachCard
-                move={currentAnalyzedMove}
-                reviewColor={reviewColor}
-                hasNextMove={currentPly < totalPlies}
-                isAnalyzing={status === 'analyzing'}
-                progressText={`Evaluating move ${progress.completed} of ${progress.total} with Stockfish 19...`}
-                openingText={
-                  currentOpening ? `${currentOpening.eco} · ${currentOpening.name}` : null
-                }
-                whiteName={parsedGame?.whiteName}
-                blackName={parsedGame?.blackName}
-                pvPreview={pvPreview}
-                onStartPvPreview={review.startPvPreview}
-                onStepPvPreview={review.stepPvPreview}
-                onExitPvPreview={review.exitPvPreview}
-                onRetrySingleMove={(ply) => {
-                  const m = analyzedByPly.get(ply);
-                  if (m) review.startRetryDrill(m.color, false, ply);
-                }}
-                onNextMove={() => {
-                  setIsAutoplaying(false);
-                  review.goToPly(currentPly + 1, true);
-                }}
-              />
+              {exploreVariation && exploreCurrentFen ? (
+                <ExploreCard
+                  variation={exploreVariation}
+                  currentFen={exploreCurrentFen}
+                  onStepTo={review.stepExplore}
+                  onPlayRecommended={review.playRecommendedExplore}
+                  onExit={review.exitExplore}
+                />
+              ) : (
+                <CoachCard
+                  move={currentAnalyzedMove}
+                  reviewColor={reviewColor}
+                  hasNextMove={currentPly < totalPlies}
+                  canExplore={canExplore}
+                  isAnalyzing={status === 'analyzing'}
+                  progressText={`Evaluating move ${progress.completed} of ${progress.total} with Stockfish 19...`}
+                  openingText={
+                    currentOpening ? `${currentOpening.eco} · ${currentOpening.name}` : null
+                  }
+                  whiteName={parsedGame?.whiteName}
+                  blackName={parsedGame?.blackName}
+                  pvPreview={pvPreview}
+                  onStartPvPreview={review.startPvPreview}
+                  onStepPvPreview={review.stepPvPreview}
+                  onExitPvPreview={review.exitPvPreview}
+                  onRetrySingleMove={(ply) => {
+                    const m = analyzedByPly.get(ply);
+                    if (m) review.startRetryDrill(m.color, false, ply);
+                  }}
+                  onNextMove={() => {
+                    setIsAutoplaying(false);
+                    review.goToPly(currentPly + 1, true);
+                  }}
+                />
+              )}
 
               <AdvantageGraph
                 moves={activeMoves}

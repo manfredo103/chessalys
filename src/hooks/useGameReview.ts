@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Chess } from 'chess.js';
 import {
   DEPTH_PRESET_VALUES,
   type AnalysisDepthPreset,
@@ -9,7 +10,7 @@ import {
   type PieceColor,
   type PieceType,
 } from '../types/analysis';
-import { parseSingleGame } from '../utils/pgn';
+import { computeMaterialDiff, parseSingleGame } from '../utils/pgn';
 import { analyzeGame } from '../analysis/analyzeGame';
 import {
   deleteAnalysisFromHistory,
@@ -22,6 +23,7 @@ import {
 import { playChessSound } from '../utils/sound';
 import { computeBoardDisplay } from '../utils/boardDisplay';
 import { useRetryDrill } from './useRetryDrill';
+import { useExploreVariation, type ExploreAnchor } from './useExploreVariation';
 import type { PvPreviewState } from '../components/review/CoachCard';
 
 export type RightPanelTab = 'review' | 'report' | 'retry';
@@ -91,6 +93,11 @@ export function useGameReview() {
     onFocusOrientation: setOrientation,
   });
 
+  const explore = useExploreVariation({
+    depth: DEPTH_PRESET_VALUES[settings.depthPreset].depth,
+    soundEnabled: settings.soundEnabled,
+  });
+
   const currentOpening: OpeningInfo | null = useMemo(() => {
     if (analysis?.opening) return analysis.opening;
     for (let i = activeMoves.length - 1; i >= 0; i--) {
@@ -126,6 +133,7 @@ export function useGameReview() {
     (nextPly: number, playAudio = true) => {
       const clamped = Math.max(0, Math.min(totalPlies, nextPly));
       setPvPreview(null);
+      explore.exit();
       setCurrentPly((prev) => {
         if (playAudio && clamped > prev && clamped - prev === 1) {
           triggerMoveSound(clamped);
@@ -133,7 +141,7 @@ export function useGameReview() {
         return clamped;
       });
     },
-    [totalPlies, triggerMoveSound]
+    [explore, totalPlies, triggerMoveSound]
   );
 
   const cancelAnalysis = useCallback(() => {
@@ -157,6 +165,7 @@ export function useGameReview() {
       abortRef.current?.abort();
       setIsAutoplaying(false);
       setPvPreview(null);
+      explore.exit();
       retry.reset();
       setErrorMsg(null);
 
@@ -233,7 +242,7 @@ export function useGameReview() {
         setStatus('error');
       }
     },
-    [applyPerspective, history, retry, settings.depthPreset]
+    [applyPerspective, explore, history, retry, settings.depthPreset]
   );
 
   const loadSavedAnalysis = useCallback(
@@ -241,6 +250,7 @@ export function useGameReview() {
       abortRef.current?.abort();
       setIsAutoplaying(false);
       setPvPreview(null);
+      explore.exit();
       retry.reset();
       setErrorMsg(null);
 
@@ -269,7 +279,7 @@ export function useGameReview() {
       setActiveTab('report');
       setImportModalOpen(false);
     },
-    [applyPerspective, retry]
+    [applyPerspective, explore, retry]
   );
 
   const removeSavedAnalysis = useCallback((id: string) => {
@@ -296,6 +306,7 @@ export function useGameReview() {
     (mode: 'best' | 'followup') => {
       if (!currentAnalyzedMove) return;
       setIsAutoplaying(false);
+      explore.exit();
       if (mode === 'best') {
         const line = currentAnalyzedMove.topLinesBefore[0];
         if (!line || line.uciMoves.length === 0) return;
@@ -326,7 +337,7 @@ export function useGameReview() {
       }
       playChessSound('move', settings.soundEnabled);
     },
-    [currentAnalyzedMove, settings.soundEnabled]
+    [currentAnalyzedMove, explore, settings.soundEnabled]
   );
 
   const stepPvPreview = useCallback(
@@ -348,17 +359,97 @@ export function useGameReview() {
     (color: PieceColor, includeInaccuracies = false, singlePly?: number) => {
       setIsAutoplaying(false);
       setPvPreview(null);
+      explore.exit();
       if (retry.start(color, includeInaccuracies, singlePly)) {
         setActiveTab('retry');
       }
     },
-    [retry]
+    [explore, retry]
   );
 
   const exitRetryDrill = useCallback(() => {
     retry.reset();
     setActiveTab('review');
   }, [retry]);
+
+  const canExplore = Boolean(parsedGame) && activeTab === 'review' && status !== 'analyzing';
+
+  const handleBoardMove = useCallback(
+    (from: string, to: string, promotion?: PieceType) => {
+      if (activeTab === 'retry') {
+        void retry.handleAttempt(from, to, promotion);
+        return;
+      }
+      if (!canExplore || !parsedGame) return;
+
+      setIsAutoplaying(false);
+
+      if (explore.variation) {
+        explore.playMove(from, to, promotion);
+        return;
+      }
+
+      // Start a hypothetical variation from the current board position (mainline or PV preview)
+      let baseFen: string;
+      let startMoveNumber: number;
+      let startTurn: PieceColor;
+      let anchorLastMove: { from: string; to: string } | null = null;
+      let capturedByWhite: PieceType[] = [];
+      let capturedByBlack: PieceType[] = [];
+      let materialDiff = 0;
+
+      if (pvPreview) {
+        const replay = new Chess(pvPreview.baseFen);
+        const limit = Math.min(pvPreview.stepIndex, pvPreview.line.uciMoves.length);
+        for (let i = 0; i < limit; i++) {
+          const u = pvPreview.line.uciMoves[i];
+          if (!u || u.length < 4) break;
+          const m = replay.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] });
+          if (m) anchorLastMove = { from: m.from, to: m.to };
+        }
+        baseFen = replay.fen();
+        startTurn = replay.turn() as PieceColor;
+        const fenMoveNum = Number.parseInt(baseFen.split(' ')[5] ?? '1', 10);
+        startMoveNumber = Number.isFinite(fenMoveNum) && fenMoveNum > 0 ? fenMoveNum : 1;
+        materialDiff = computeMaterialDiff(replay);
+        if (currentPly > 0) {
+          const pm = parsedGame.moves[currentPly - 1];
+          capturedByWhite = pm?.capturedByWhite ?? [];
+          capturedByBlack = pm?.capturedByBlack ?? [];
+        }
+        setPvPreview(null);
+      } else if (currentPly === 0) {
+        baseFen = parsedGame.initialFen;
+        const chess = new Chess(baseFen);
+        startTurn = chess.turn() as PieceColor;
+        const fenMoveNum = Number.parseInt(baseFen.split(' ')[5] ?? '1', 10);
+        startMoveNumber = Number.isFinite(fenMoveNum) && fenMoveNum > 0 ? fenMoveNum : 1;
+        materialDiff = computeMaterialDiff(chess);
+      } else {
+        const pm = parsedGame.moves[currentPly - 1];
+        baseFen = pm.fenAfter;
+        startTurn = pm.color === 'w' ? 'b' : 'w';
+        startMoveNumber = pm.color === 'b' ? pm.moveNumber + 1 : pm.moveNumber;
+        anchorLastMove = { from: pm.from, to: pm.to };
+        capturedByWhite = pm.capturedByWhite;
+        capturedByBlack = pm.capturedByBlack;
+        materialDiff = pm.materialDiff;
+      }
+
+      const anchor: ExploreAnchor = {
+        anchorPly: currentPly,
+        baseFen,
+        startMoveNumber,
+        startTurn,
+        capturedByWhite,
+        capturedByBlack,
+        materialDiff,
+        anchorLastMove,
+      };
+      explore.playMove(from, to, promotion, anchor);
+    },
+    [activeTab, canExplore, currentPly, explore, parsedGame, pvPreview, retry]
+  );
 
   // Autoplay timer
   useEffect(() => {
@@ -377,6 +468,23 @@ export function useGameReview() {
       if (importModalOpen) return;
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+      if (explore.variation) {
+        if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          explore.stepTo(explore.variation.stepIndex + 1);
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          explore.stepTo(explore.variation.stepIndex - 1);
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          explore.exit();
+        } else if (e.key === 'f' || e.key === 'F') {
+          e.preventDefault();
+          setOrientation((o) => (o === 'white' ? 'black' : 'white'));
+        }
+        return;
+      }
 
       if (pvPreview) {
         if (e.key === 'ArrowRight') {
@@ -425,6 +533,7 @@ export function useGameReview() {
     activeTab,
     currentPly,
     exitPvPreview,
+    explore,
     goToPly,
     importModalOpen,
     pvPreview,
@@ -443,6 +552,8 @@ export function useGameReview() {
         reviewColor,
         showBestArrow: settings.showBestArrow,
         showBadges: settings.showBadges,
+        canExplore,
+        exploreVariation: explore.variation,
         pvPreview,
         retryDrill: retry.drill,
         activeRetryMove: retry.activeMove,
@@ -453,7 +564,9 @@ export function useGameReview() {
       activeMoves,
       activeTab,
       analyzedByPly,
+      canExplore,
       currentPly,
+      explore.variation,
       parsedGame,
       pvPreview,
       retry.activeMove,
@@ -467,6 +580,14 @@ export function useGameReview() {
   );
 
   const materialState = useMemo(() => {
+    if (activeTab === 'review' && explore.variation) {
+      const m = explore.currentMove;
+      return {
+        capturedByWhite: m ? m.capturedByWhite : explore.variation.capturedByWhite,
+        capturedByBlack: m ? m.capturedByBlack : explore.variation.capturedByBlack,
+        diff: m ? m.materialDiff : explore.variation.materialDiff,
+      };
+    }
     if (!parsedGame || currentPly === 0) {
       return { capturedByWhite: [] as PieceType[], capturedByBlack: [] as PieceType[], diff: 0 };
     }
@@ -476,7 +597,7 @@ export function useGameReview() {
       capturedByBlack: pm?.capturedByBlack ?? [],
       diff: pm?.materialDiff ?? 0,
     };
-  }, [currentPly, parsedGame]);
+  }, [activeTab, currentPly, explore.currentMove, explore.variation, parsedGame]);
 
   return {
     settings,
@@ -504,6 +625,9 @@ export function useGameReview() {
     importModalOpen,
     setImportModalOpen,
     pvPreview,
+    exploreVariation: explore.variation,
+    exploreCurrentFen: explore.currentFen,
+    canExplore,
     retryDrill: retry.drill,
     activeRetryMove: retry.activeMove,
     boardDisplay,
@@ -517,8 +641,12 @@ export function useGameReview() {
     startPvPreview,
     stepPvPreview,
     exitPvPreview,
+    stepExplore: explore.stepTo,
+    playRecommendedExplore: explore.playRecommendedUci,
+    exitExplore: explore.exit,
     startRetryDrill,
     exitRetryDrill,
+    handleBoardMove,
     handleRetryAttempt: retry.handleAttempt,
     showRetryHint: retry.showHint,
     showRetryAnswer: retry.showAnswer,
