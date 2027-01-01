@@ -1,5 +1,9 @@
-import { describe, expect, it } from 'vitest';
-import { normalizeChessComGames, parseLichessNdjson } from '../gameImporters';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  fetchChessComGames,
+  normalizeChessComGames,
+  parseLichessNdjson,
+} from '../gameImporters';
 
 describe('gameImporters', () => {
   it('normalizes Chess.com monthly archive games sorted newest-first with outcomes', () => {
@@ -68,4 +72,77 @@ describe('gameImporters', () => {
     expect(games[0].playerOutcome).toBe('loss');
     expect(games[0].opening).toBe('Sicilian Defense');
   });
+
+  it('probes current UTC month on rollover, uses cache: no-cache, and filters variants before limit', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/games/archives')) {
+        expect(init?.cache).toBe('no-cache');
+        return new Response(
+          JSON.stringify({
+            archives: ['https://api.chess.com/pub/player/alice/games/2026/12'],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.endsWith('/games/2027/01')) {
+        expect(init?.cache).toBe('no-cache');
+        // 3 non-standard chess960 games + 1 brand-new standard game
+        return new Response(
+          JSON.stringify({
+            games: [
+              { url: 'v1', pgn: '1. e4 e5', rules: 'chess960', end_time: 1800000010, white: { username: 'Alice', result: 'win' }, black: { username: 'Bob' } },
+              { url: 'v2', pgn: '1. e4 e5', rules: 'chess960', end_time: 1800000020, white: { username: 'Alice', result: 'win' }, black: { username: 'Bob' } },
+              { url: 'g-new', pgn: '1. e4 e5 1-0', rules: 'chess', end_time: 1800000030, white: { username: 'Alice', result: 'win' }, black: { username: 'Bob' } },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.endsWith('/games/2026/12')) {
+        return new Response(
+          JSON.stringify({
+            games: [
+              { url: 'g-old', pgn: '1. d4 d5 1-0', rules: 'chess', end_time: 1799000000, white: { username: 'Alice', result: 'win' }, black: { username: 'Bob' } },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response('Not found', { status: 404 });
+    });
+
+    const games = await fetchChessComGames('Alice', 2, new Date('2027-01-01T12:00:00Z'));
+    expect(games.map((g) => g.id)).toEqual(['g-new', 'g-old']);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('surfaces a 429 rate limit on the latest month instead of silently returning stale older games', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/games/archives')) {
+        return new Response(
+          JSON.stringify({
+            archives: [
+              'https://api.chess.com/pub/player/alice/games/2026/12',
+              'https://api.chess.com/pub/player/alice/games/2027/01',
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.endsWith('/games/2027/01')) {
+        return new Response('Too Many Requests', { status: 429 });
+      }
+      return new Response(JSON.stringify({ games: [] }), { status: 200 });
+    });
+
+    await expect(
+      fetchChessComGames('Alice', 10, new Date('2027-01-01T12:00:00Z'))
+    ).rejects.toThrow(/rate limit/i);
+  });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });

@@ -164,16 +164,24 @@ async function fetchApi(
   }
 }
 
+function currentUtcArchiveUrl(cleanUser: string, now = new Date()): string {
+  const year = now.getUTCFullYear();
+  const month = String(now.getUTCMonth() + 1).padStart(2, '0');
+  return `https://api.chess.com/pub/player/${encodeURIComponent(cleanUser)}/games/${year}/${month}`;
+}
+
 export async function fetchChessComGames(
   username: string,
-  limit = 25
+  limit = 25,
+  now = new Date()
 ): Promise<ImportedGameSummary[]> {
   const cleanUser = username.trim().toLowerCase();
   if (!cleanUser) throw new Error('Please enter a Chess.com username.');
 
   const archivesRes = await fetchApi(
     `/api/chesscom/player/${encodeURIComponent(cleanUser)}/games/archives`,
-    `https://api.chess.com/pub/player/${encodeURIComponent(cleanUser)}/games/archives`
+    `https://api.chess.com/pub/player/${encodeURIComponent(cleanUser)}/games/archives`,
+    { cache: 'no-cache' }
   );
 
   if (archivesRes.status === 404) {
@@ -188,18 +196,54 @@ export async function fetchChessComGames(
 
   const data = (await archivesRes.json()) as { archives?: string[] };
   const archives = data.archives ?? [];
-  if (archives.length === 0) {
+
+  // Always probe the current UTC month first in case /games/archives CDN lags on a month rollover
+  const currentMonthUrl = currentUtcArchiveUrl(cleanUser, now);
+  const recentListed = archives.slice(-3).reverse();
+  const targets: { url: string; isProbedCurrent: boolean; revalidate: boolean }[] = [];
+
+  if (!recentListed.includes(currentMonthUrl)) {
+    targets.push({ url: currentMonthUrl, isProbedCurrent: true, revalidate: true });
+  }
+  recentListed.forEach((url, idx) => {
+    targets.push({
+      url,
+      isProbedCurrent: false,
+      revalidate: idx === 0 || url === currentMonthUrl,
+    });
+  });
+
+  if (targets.length === 0) {
     throw new Error(`No public games found for Chess.com player "${username}".`);
   }
 
   const collected: ChessComRawGame[] = [];
-  for (const archiveUrl of archives.slice(-2).reverse()) {
-    const relativePath = archiveUrl.replace(/^https:\/\/api\.chess\.com\/pub/, '');
-    const monthRes = await fetchApi(`/api/chesscom${relativePath}`, archiveUrl);
-    if (!monthRes.ok) continue;
+  for (const target of targets) {
+    const relativePath = target.url.replace(/^https:\/\/api\.chess\.com\/pub/, '');
+    const monthRes = await fetchApi(`/api/chesscom${relativePath}`, target.url, {
+      cache: target.revalidate ? 'no-cache' : 'default',
+    });
+
+    if (monthRes.status === 429) {
+      throw new Error('Chess.com rate limit reached. Please try again in a moment.');
+    }
+    if (monthRes.status === 404 && target.isProbedCurrent) {
+      // No games played yet in the brand-new UTC month
+      continue;
+    }
+    if (!monthRes.ok) {
+      if (target.revalidate) {
+        throw new Error(`Chess.com API error (${monthRes.status}) while loading recent games.`);
+      }
+      continue;
+    }
+
     const monthData = (await monthRes.json()) as { games?: ChessComRawGame[] };
     if (Array.isArray(monthData.games)) {
-      collected.push(...monthData.games);
+      const standardGames = monthData.games.filter(
+        (g) => Boolean(g.pgn) && (!g.rules || g.rules === 'chess')
+      );
+      collected.push(...standardGames);
     }
     if (collected.length >= limit) break;
   }
@@ -224,7 +268,7 @@ export async function fetchLichessGames(
   const res = await fetchApi(
     `/api/lichess/games/user/${encodeURIComponent(cleanUser)}?${query}`,
     `https://lichess.org/api/games/user/${encodeURIComponent(cleanUser)}?${query}`,
-    { headers }
+    { headers, cache: 'no-cache' }
   );
 
   if (res.status === 404) {
